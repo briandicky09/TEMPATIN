@@ -1,155 +1,145 @@
-# TEMPATIN
+<div align="center">
 
-TEMPATIN adalah aplikasi web pencarian dan pengelolaan kos berbasis Laravel 12. Aplikasi ini dirancang untuk kebutuhan tiga peran utama:
+<img src="public/assets/img/city-skyline.svg" alt="TEMPATIN Illustration" width="140" />
 
-- Pengunjung umum mencari kos
-- Owner kos mengelola properti dan data listing
-- Customer/member yang ingin melihat detail kos, booking, invoice, dan profil
+<h3>TEMPATIN — Platform Pencarian, Booking &amp; Pengelolaan Kos Berbasis Web</h3>
 
-Project ini menggunakan Blade templating, Bootstrap, dan struktur Laravel modern dengan routing, controller, model, serta view yang sudah dipisah sesuai area fungsi.
+[![Laravel](https://img.shields.io/badge/Laravel-12.x-FF2D20?style=for-the-badge&logo=laravel&logoColor=white)](https://laravel.com)
+[![PHP](https://img.shields.io/badge/PHP-8.2+-777BB4?style=for-the-badge&logo=php&logoColor=white)](https://www.php.net)
+[![Bootstrap](https://img.shields.io/badge/Bootstrap-Blade-7952B3?style=for-the-badge&logo=bootstrap&logoColor=white)](https://getbootstrap.com)
+[![MySQL](https://img.shields.io/badge/MySQL-SQLite-4479A1?style=for-the-badge&logo=mysql&logoColor=white)](https://www.mysql.com)
+[![Midtrans](https://img.shields.io/badge/Midtrans-DomPDF-003B5C?style=for-the-badge)](https://midtrans.com)
 
-## Fitur utama
+<p>
+  <a href="#fitur-utama">Fitur Utama</a> •
+  <a href="#alur-pengguna">Alur Pengguna</a> •
+  <a href="#tech-stack--arsitektur">Tech Stack</a> •
+  <a href="#cara-menjalankan">Cara Menjalankan</a> •
+  <a href="#route-penting">Route Penting</a> •
+  <a href="#dokumentasi">Dokumentasi</a>
+</p>
 
-- Homepage TEMPATIN dengan rekomendasi kos unggulan
-- Halaman pencarian dan detail kos publik
-- Login dan registrasi untuk member/owner
-- Area owner untuk:
-  - dashboard
-  - daftar kos
-  - tambah/edit/hapus kos
-  - penilaian
-  - statistik
-  - notifikasi
-- Area customer/member untuk:
-  - melihat kos
-  - booking
-  - invoice
-  - profil dan notifikasi
-- Struktur route yang sudah dibagi berdasarkan role dan area fitur
-- UI dibuat konsisten dengan template frontend yang sebelumnya dikonversi ke Laravel
+</div>
 
-## Tech stack
+---
 
-- Laravel 12
-- PHP 8.2
-- Blade
-- Bootstrap
-- MySQL / SQLite / database sesuai konfigurasi local
+## Tentang TEMPATIN
 
-## Struktur project
+**TEMPATIN** adalah aplikasi web pencarian dan pengelolaan properti kos berbasis **Laravel 12** yang dirancang untuk tiga peran utama: **Pengunjung Umum**, **Pemilik Kos (Owner)**, dan **Penghuni / Member**.  
+Dibangun dengan **Blade templating**, **Bootstrap**, serta pemisahan routing, controller, model, policy, dan request per area fungsi—dilengkapi dukungan **Laravel Socialite**, **Midtrans Payment**, dan **DomPDF** untuk pencetakan invoice/dokumen.
 
-```bash
-app/
-├── Http/
-│   ├── Controllers/
-│   └── Requests/
-├── Models/
-├── Policies/
-├── Providers/
-config/
-database/
-public/
-resources/
-├── views/
-routes/
-storage/
-tests/
-.env.example
-artisan
-composer.json
-phpunit.xml
+---
+
+## Fitur Utama
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Publik &amp; Member (Pencari Kos)</h3>
+      <ul>
+        <li><b>Homepage &amp; Rekomendasi</b>: Tampilan beranda dengan daftar kos unggulan dan akses pencarian cepat.</li>
+        <li><b>Pencarian &amp; Detail Kos Publik</b>: Halaman eksplorasi daftar kos (<code>/kos</code>) beserta informasi detail properti (<code>/kos/{slug}</code>).</li>
+        <li><b>Autentikasi Multi-Peran</b>: Registrasi &amp; login terpisah untuk Member dan Owner (serta dukungan Socialite).</li>
+        <li><b>Area Member</b>: Melihat kos, melakukan booking kamar, memantau invoice (PDF via DomPDF), mengelola profil, serta pusat notifikasi.</li>
+      </ul>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Pemilik Kos (Owner Console)</h3>
+      <ul>
+        <li><b>Dashboard &amp; Statistik Owner</b>: Ringkasan performa properti dan analitik okupansi kos.</li>
+        <li><b>Manajemen Daftar Kos</b>: Tambah, edit, dan hapus listing properti kos secara terstruktur (<code>/owner/kos</code>).</li>
+        <li><b>Penilaian &amp; Ulasan</b>: Pemantauan ulasan penghuni atas properti yang dikelola.</li>
+        <li><b>Notifikasi &amp; Transaksi</b>: Notifikasi booking masuk dan pemrosesan pembayaran terintegrasi.</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Alur Pengguna
+
+```mermaid
+flowchart LR
+    A["Pengunjung Publik\nHomepage & Cari Kos (/kos)"] --> B["Detail Properti\n/kos/slug & Auth Member/Owner"]
+    B --> C["Customer / Member\nBooking · Invoice · Profil"]
+    B --> D["Owner Kos\nDashboard · CRUD Kos · Statistik"]
+    C --> E["Notifikasi &amp; Pembayaran\nMidtrans &amp; DomPDF"]
+    D --> E
 ```
 
-## Persyaratan
+---
 
-- PHP ^8.2
-- Composer
-- Database (MySQL/PostgreSQL/SQLite)
-- Web server lokal (misalnya Laravel artisan serve)
+## Tech Stack &amp; Arsitektur
 
-## Instalasi
+| Lapisan | Teknologi |
+| :--- | :--- |
+| **Framework &amp; Bahasa** | Laravel `12.x` • PHP `^8.2` |
+| **Frontend &amp; Templating** | Blade Templating • Bootstrap • FontAwesome • Owl Carousel |
+| **Integrasi &amp; Paket** | `midtrans/midtrans-php` • `barryvdh/laravel-dompdf` (`^3.1`) • `laravel/socialite` (`^5.31`) |
+| **Database** | MySQL / SQLite / PostgreSQL (sesuai `.env`) |
+| **Testing &amp; Tooling** | PHPUnit `^11.0` • Laravel Pint • Composer |
 
-1. Clone repository:
+<details>
+<summary><b>Struktur Direktori Project</b></summary>
 
-```bash
+```text
+TEMPATIN/
+├── app/
+│   ├── Http/Controllers/        # Controllers publik, auth, owner & member
+│   ├── Http/Requests/           # FormRequest validasi input
+│   ├── Models/ & Policies/      # Model domain & otorisasi
+│   └── Providers/
+├── config/ & database/          # Konfigurasi Laravel, migrasi & seeder
+├── packages/midtrans-php/       # Paket integrasi Midtrans lokal
+├── public/assets/               # Bootstrap, CSS, FontAwesome & gambar UI
+├── resources/views/             # Template Blade terpisah sesuai area role
+├── routes/                      # Pemisahan route berdasarkan role & fitur
+├── tests/                       # Suite pengujian PHPUnit
+├── DESIGN.md & composer.json
+```
+
+</details>
+
+---
+
+## Cara Menjalankan
+
+```powershell
 git clone https://github.com/briandicky09/TEMPATIN.git
 cd TEMPATIN
-```
-
-2. Install dependency PHP:
-
-```bash
 composer install
-```
-
-3. Copy file environment:
-
-```bash
 cp .env.example .env
-```
-
-4. Generate application key:
-
-```bash
 php artisan key:generate
 ```
-
-5. Konfigurasi database di file `.env`.
-
-Contoh konfigurasi MySQL:
-
-```env
-DB_CONNECTION=mysql
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_DATABASE=tempatin
-DB_USERNAME=root
-DB_PASSWORD=
-```
-
-6. Jalankan migrasi database:
-
-```bash
+1. Atur koneksi database pada `.env` (contoh MySQL: `DB_CONNECTION=mysql`, `DB_DATABASE=tempatin`, `DB_USERNAME=root`).
+2. Jalankan migrasi dan server pengembangan:
+```powershell
 php artisan migrate
-```
-
-7. Jalankan aplikasi:
-
-```bash
 php artisan serve
 ```
+Akses aplikasi di `http://localhost:8000`.
 
-Akses aplikasi di:
+---
 
-```text
-http://localhost:8000
-```
-
-## Route penting
-
-Beberapa route utama yang tersedia:
+## Route Penting
 
 ```text
-/
-/login
-/register
-/kos
-/kos/{slug}
-/owner
-/owner/kos
-/owner/kos/create
-/customer/kos
-/member
+/                    /login               /register
+/kos                 /kos/{slug}          /customer/kos
+/member              /owner               /owner/kos           /owner/kos/create
 ```
 
-## Status project
+---
 
-Project ini masih dalam tahap pengembangan fitur, dengan fokus utama pada struktur aplikasi, manajemen kos, autentikasi, dan alur role-based access.
+## Dokumentasi
 
-## Kontribusi
+- [DESIGN.md](DESIGN.md) — Panduan desain antarmuka &amp; konsistensi layout TEMPATIN.
+- Pengujian lokal dapat dijalankan melalui `php artisan test` atau `vendor/bin/phpunit`.
 
-Pull request dan saran pengembangan sangat terbuka. Untuk perubahan besar, disarankan untuk membuka issue terlebih dahulu agar arah pengembangan dapat dibahas lebih jelas.
-
-## Lisensi
-
-Project ini menggunakan lisensi MIT.
+<div align="center">
+  <br />
+  <img src="public/assets/img/city-skyline.svg" alt="TEMPATIN Skyline" width="84" />
+  <br />
+  <sub>Built with Laravel 12 &amp; Bootstrap — TEMPATIN Pencarian &amp; Manajemen Kos</sub>
+</div>
