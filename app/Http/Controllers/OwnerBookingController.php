@@ -4,11 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\Invoice;
-use App\Models\Room;
 use App\Notifications\TempatinNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
@@ -33,13 +31,13 @@ class OwnerBookingController extends Controller
 
         // Pencarian berdasarkan kode booking, nama penyewa, atau nama kos
         $search = $request->query('search');
-        if (!empty($search)) {
+        if (! empty($search)) {
             $query->where(function ($q) use ($search) {
                 $q->where('booking_code', 'like', "%{$search}%")
-                  ->orWhere('tenant_name', 'like', "%{$search}%")
-                  ->orWhereHas('kos', function ($kq) use ($search) {
-                      $kq->where('title', 'like', "%{$search}%");
-                  });
+                    ->orWhere('tenant_name', 'like', "%{$search}%")
+                    ->orWhereHas('kos', function ($kq) use ($search) {
+                        $kq->where('title', 'like', "%{$search}%");
+                    });
             });
         }
 
@@ -85,62 +83,66 @@ class OwnerBookingController extends Controller
      */
     public function approve(Request $request, string $bookingCode): RedirectResponse
     {
-        $owner = $request->user();
+        return DB::transaction(function () use ($request, $bookingCode): RedirectResponse {
+            $owner = $request->user();
 
-        $booking = Booking::with(['customer', 'kos'])
-            ->where('booking_code', $bookingCode)
-            ->firstOrFail();
+            $booking = Booking::with(['customer', 'kos'])
+                ->where('booking_code', $bookingCode)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        // Otorisasi Anti-IDOR
-        if ((int) $booking->kos->owner_id !== (int) $owner->id) {
-            abort(403, 'Akses ditolak. Anda tidak memiliki izin untuk menyetujui booking ini.');
-        }
+            // Otorisasi Anti-IDOR
+            if ((int) $booking->kos->owner_id !== (int) $owner->id) {
+                abort(403, 'Akses ditolak. Anda tidak memiliki izin untuk menyetujui booking ini.');
+            }
 
-        // Validasi transisi status: hanya pending yang bisa disetujui
-        if ($booking->status !== 'pending') {
-            return redirect()
-                ->route('owner.bookings.show', $booking->booking_code)
-                ->with('error', 'Hanya booking berstatus "Menunggu Persetujuan" yang dapat disetujui.');
-        }
-
-        // Opsi penugasan kamar individual jika dipilih owner
-        $roomId = $request->input('room_id');
-        if ($roomId) {
-            $room = Room::where('kos_id', $booking->kos_id)->where('id', $roomId)->first();
-            if ($room && $room->status !== 'available') {
+            // Validasi transisi status: hanya pending yang bisa disetujui
+            if ($booking->status !== 'pending') {
                 return redirect()
                     ->route('owner.bookings.show', $booking->booking_code)
-                    ->with('error', 'Kamar nomor ' . $room->room_number . ' saat ini tidak tersedia.');
+                    ->with('error', 'Hanya booking berstatus "Menunggu Persetujuan" yang dapat disetujui.');
             }
-        }
 
-        DB::transaction(function () use ($booking, $roomId) {
+            $roomId = $request->input('room_id') ?? $booking->room_id;
+            $room = null;
+            if ($roomId !== null) {
+                $id = filter_var($roomId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                $room = $id && (is_string($roomId) || is_int($roomId))
+                    ? $booking->kos->rooms()->whereKey($id)->lockForUpdate()->first()
+                    : null;
+                if (! $room || $room->status !== 'available') {
+                    return redirect()
+                        ->route('owner.bookings.show', $booking->booking_code)
+                        ->with('error', 'Kamar tidak tersedia di kos ini. Silakan pilih kamar lain.');
+                }
+            }
+
             $updateData = ['status' => 'approved'];
-            if ($roomId) {
-                $updateData['room_id'] = $roomId;
+            if ($room !== null) {
+                $updateData['room_id'] = $room->id;
             }
 
             $booking->update($updateData);
 
             // Pastikan invoice sudah terbit
-            $invoice = $booking->invoice ?? Invoice::where('booking_id', $booking->id)->first();
-            if (!$invoice) {
+            $invoice = $booking->invoice;
+            if (! $invoice) {
                 Invoice::createFromBooking($booking);
             }
 
             // Kirim notifikasi ke customer
             $booking->customer?->notify(new TempatinNotification(
                 'Booking Disetujui!',
-                'Pengajuan sewa Anda untuk ' . $booking->kos->title . ' telah disetujui oleh pemilik. Silakan selesaikan pembayaran.',
+                'Pengajuan sewa Anda untuk '.$booking->kos->title.' telah disetujui oleh pemilik. Silakan selesaikan pembayaran.',
                 route('member.booking.show', $booking->booking_code),
                 'booking',
                 'fa-check-circle'
             ));
-        });
 
-        return redirect()
-            ->route('owner.bookings.show', $booking->booking_code)
-            ->with('success', 'Booking berhasil disetujui! Customer kini dapat melanjutkan pembayaran melalui Midtrans.');
+            return redirect()
+                ->route('owner.bookings.show', $booking->booking_code)
+                ->with('success', 'Booking berhasil disetujui! Customer kini dapat melanjutkan pembayaran melalui Midtrans.');
+        });
     }
 
     /**
@@ -148,39 +150,40 @@ class OwnerBookingController extends Controller
      */
     public function reject(Request $request, string $bookingCode): RedirectResponse
     {
-        $owner = $request->user();
+        return DB::transaction(function () use ($request, $bookingCode): RedirectResponse {
+            $owner = $request->user();
 
-        $booking = Booking::with(['customer', 'kos', 'invoice'])
-            ->where('booking_code', $bookingCode)
-            ->firstOrFail();
+            $booking = Booking::with(['customer', 'kos', 'invoice'])
+                ->where('booking_code', $bookingCode)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        // Otorisasi Anti-IDOR
-        if ((int) $booking->kos->owner_id !== (int) $owner->id) {
-            abort(403, 'Akses ditolak. Anda tidak memiliki izin untuk menolak booking ini.');
-        }
+            // Otorisasi Anti-IDOR
+            if ((int) $booking->kos->owner_id !== (int) $owner->id) {
+                abort(403, 'Akses ditolak. Anda tidak memiliki izin untuk menolak booking ini.');
+            }
 
-        // Cegah penolakan jika booking sudah dibayar/selesai
-        if (in_array($booking->status, ['confirmed', 'active', 'completed'])) {
-            return redirect()
-                ->route('owner.bookings.show', $booking->booking_code)
-                ->with('error', 'Booking yang sudah dibayar atau sedang aktif tidak dapat ditolak.');
-        }
+            // Cegah penolakan jika booking sudah dibayar/selesai
+            if (in_array($booking->status, ['confirmed', 'active', 'completed'])) {
+                return redirect()
+                    ->route('owner.bookings.show', $booking->booking_code)
+                    ->with('error', 'Booking yang sudah dibayar atau sedang aktif tidak dapat ditolak.');
+            }
 
-        if ($booking->status === 'rejected') {
-            return redirect()
-                ->route('owner.bookings.show', $booking->booking_code)
-                ->with('error', 'Booking ini sudah ditolak sebelumnya.');
-        }
+            if ($booking->status === 'rejected') {
+                return redirect()
+                    ->route('owner.bookings.show', $booking->booking_code)
+                    ->with('error', 'Booking ini sudah ditolak sebelumnya.');
+            }
 
-        $validated = $request->validate([
-            'rejection_reason' => ['required', 'string', 'min:3', 'max:500'],
-        ], [
-            'rejection_reason.required' => 'Mohon cantumkan alasan penolakan booking untuk informasi penyewa.',
-            'rejection_reason.min' => 'Alasan penolakan minimal 3 karakter.',
-            'rejection_reason.max' => 'Alasan penolakan maksimal 500 karakter.',
-        ]);
+            $validated = $request->validate([
+                'rejection_reason' => ['required', 'string', 'min:3', 'max:500'],
+            ], [
+                'rejection_reason.required' => 'Mohon cantumkan alasan penolakan booking untuk informasi penyewa.',
+                'rejection_reason.min' => 'Alasan penolakan minimal 3 karakter.',
+                'rejection_reason.max' => 'Alasan penolakan maksimal 500 karakter.',
+            ]);
 
-        DB::transaction(function () use ($booking, $validated) {
             $booking->update([
                 'status' => 'rejected',
                 'rejection_reason' => $validated['rejection_reason'],
@@ -194,16 +197,16 @@ class OwnerBookingController extends Controller
             // Kirim notifikasi penolakan ke customer
             $booking->customer?->notify(new TempatinNotification(
                 'Booking Ditolak',
-                'Pemesanan Anda untuk ' . $booking->kos->title . ' tidak dapat disetujui: ' . $validated['rejection_reason'],
+                'Pemesanan Anda untuk '.$booking->kos->title.' tidak dapat disetujui: '.$validated['rejection_reason'],
                 route('member.booking.show', $booking->booking_code),
                 'booking',
                 'fa-times-circle'
             ));
-        });
 
-        return redirect()
-            ->route('owner.bookings.show', $booking->booking_code)
-            ->with('success', 'Booking berhasil ditolak dan notifikasi telah dikirimkan ke penyewa.');
+            return redirect()
+                ->route('owner.bookings.show', $booking->booking_code)
+                ->with('success', 'Booking berhasil ditolak dan notifikasi telah dikirimkan ke penyewa.');
+        });
     }
 
     /**
@@ -211,41 +214,48 @@ class OwnerBookingController extends Controller
      */
     public function checkIn(Request $request, string $bookingCode): RedirectResponse
     {
-        $owner = $request->user();
+        return DB::transaction(function () use ($request, $bookingCode): RedirectResponse {
+            $owner = $request->user();
 
-        $booking = Booking::with(['customer', 'kos', 'room'])
-            ->where('booking_code', $bookingCode)
-            ->firstOrFail();
+            $booking = Booking::with(['customer', 'kos'])
+                ->where('booking_code', $bookingCode)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ((int) $booking->kos->owner_id !== (int) $owner->id) {
-            abort(403, 'Akses ditolak.');
-        }
+            if ((int) $booking->kos->owner_id !== (int) $owner->id) {
+                abort(403, 'Akses ditolak.');
+            }
 
-        if ($booking->status !== 'confirmed') {
-            return redirect()
-                ->route('owner.bookings.show', $booking->booking_code)
-                ->with('error', 'Check-in hanya dapat dilakukan untuk pesanan yang telah dikonfirmasi pembayarannya.');
-        }
-
-        DB::transaction(function () use ($booking) {
-            $booking->update(['status' => 'active']);
+            if ($booking->status !== 'confirmed') {
+                return redirect()
+                    ->route('owner.bookings.show', $booking->booking_code)
+                    ->with('error', 'Check-in hanya dapat dilakukan untuk pesanan yang telah dikonfirmasi pembayarannya.');
+            }
 
             if ($booking->room_id) {
-                Room::where('id', $booking->room_id)->update(['status' => 'occupied']);
+                $room = $booking->kos->rooms()->whereKey($booking->room_id)->lockForUpdate()->first();
+                if (! $room || $room->status !== 'available') {
+                    return redirect()
+                        ->route('owner.bookings.show', $booking->booking_code)
+                        ->with('error', 'Status kamar tidak sesuai. Periksa data kamar sebelum melanjutkan.');
+                }
+                $room->update(['status' => 'occupied']);
             }
+
+            $booking->update(['status' => 'active']);
 
             $booking->customer?->notify(new TempatinNotification(
                 'Check-in Berhasil',
-                'Selamat! Status sewa Anda untuk ' . $booking->kos->title . ' kini telah aktif.',
+                'Selamat! Status sewa Anda untuk '.$booking->kos->title.' kini telah aktif.',
                 route('customer.kos.index'),
                 'booking',
                 'fa-key'
             ));
-        });
 
-        return redirect()
-            ->route('owner.bookings.show', $booking->booking_code)
-            ->with('success', 'Penyewa berhasil di-check-in. Status hunian kini telah Aktif.');
+            return redirect()
+                ->route('owner.bookings.show', $booking->booking_code)
+                ->with('success', 'Penyewa berhasil di-check-in. Status hunian kini telah Aktif.');
+        });
     }
 
     /**
@@ -253,40 +263,47 @@ class OwnerBookingController extends Controller
      */
     public function checkOut(Request $request, string $bookingCode): RedirectResponse
     {
-        $owner = $request->user();
+        return DB::transaction(function () use ($request, $bookingCode): RedirectResponse {
+            $owner = $request->user();
 
-        $booking = Booking::with(['customer', 'kos', 'room'])
-            ->where('booking_code', $bookingCode)
-            ->firstOrFail();
+            $booking = Booking::with(['customer', 'kos'])
+                ->where('booking_code', $bookingCode)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        if ((int) $booking->kos->owner_id !== (int) $owner->id) {
-            abort(403, 'Akses ditolak.');
-        }
+            if ((int) $booking->kos->owner_id !== (int) $owner->id) {
+                abort(403, 'Akses ditolak.');
+            }
 
-        if ($booking->status !== 'active') {
-            return redirect()
-                ->route('owner.bookings.show', $booking->booking_code)
-                ->with('error', 'Check-out hanya dapat dilakukan untuk hunian yang sedang aktif.');
-        }
-
-        DB::transaction(function () use ($booking) {
-            $booking->update(['status' => 'completed']);
+            if ($booking->status !== 'active') {
+                return redirect()
+                    ->route('owner.bookings.show', $booking->booking_code)
+                    ->with('error', 'Check-out hanya dapat dilakukan untuk hunian yang sedang aktif.');
+            }
 
             if ($booking->room_id) {
-                Room::where('id', $booking->room_id)->update(['status' => 'available']);
+                $room = $booking->kos->rooms()->whereKey($booking->room_id)->lockForUpdate()->first();
+                if (! $room || $room->status !== 'occupied') {
+                    return redirect()
+                        ->route('owner.bookings.show', $booking->booking_code)
+                        ->with('error', 'Status kamar tidak sesuai. Periksa data kamar sebelum melanjutkan.');
+                }
+                $room->update(['status' => 'available']);
             }
+
+            $booking->update(['status' => 'completed']);
 
             $booking->customer?->notify(new TempatinNotification(
                 'Masa Sewa Berakhir',
-                'Masa sewa Anda untuk ' . $booking->kos->title . ' telah diselesaikan. Terima kasih atas kepercayaan Anda di TEMPATIN.',
+                'Masa sewa Anda untuk '.$booking->kos->title.' telah diselesaikan. Terima kasih atas kepercayaan Anda di TEMPATIN.',
                 route('customer.kos.index'),
                 'booking',
                 'fa-door-open'
             ));
-        });
 
-        return redirect()
-            ->route('owner.bookings.show', $booking->booking_code)
-            ->with('success', 'Check-out berhasil diproses. Kamar kini kembali berstatus Tersedia.');
+            return redirect()
+                ->route('owner.bookings.show', $booking->booking_code)
+                ->with('success', 'Check-out berhasil diproses. Kamar kini kembali berstatus Tersedia.');
+        });
     }
 }

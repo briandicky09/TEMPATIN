@@ -295,10 +295,10 @@
 
                     @if($availableRooms->isNotEmpty())
                         <div class="form-group mb-3">
-                            <label class="font-weight-bold" style="font-size: 13px; color: var(--color-midnight-ink);">
+                            <label for="approval-room" class="font-weight-bold" style="font-size: 13px; color: var(--color-midnight-ink);">
                                 Tetapkan Nomor Kamar (Opsional)
                             </label>
-                            <select name="room_id" class="form-control" style="font-size: 13.5px; border-radius: var(--radius-inputs);">
+                            <select id="approval-room" name="room_id" class="form-control" style="font-size: 13.5px; border-radius: var(--radius-inputs);">
                                 <option value="">-- Tentukan Nanti Saat Check-in --</option>
                                 @foreach($availableRooms as $rm)
                                     <option value="{{ $rm->id }}">Kamar {{ $rm->room_number }} (Lt. {{ $rm->floor ?? '1' }}) - Rp {{ number_format($rm->effective_price, 0, ',', '.') }}</option>

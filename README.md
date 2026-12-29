@@ -167,3 +167,9 @@ TEMPATIN/
 **Brian Dicky** — Informatics Student at UPN "Veteran" Jawa Timur  
 - GitHub: [github.com/briandicky09](https://github.com/briandicky09)  
 - LinkedIn: [linkedin.com/in/briandicky](https://www.linkedin.com/in/briandicky/)
+
+### Verifikasi siklus kamar dan booking
+
+Kamar opsional pada saat persetujuan harus tersedia di kos yang dipesan. Check-in mengubah kamar tersedia menjadi terisi. Check-out mengembalikan kamar terisi menjadi tersedia. Jika data kamar sudah berubah, periksa kembali detail booking sebelum mengulangi operasi.
+
+Gunakan database SQLite khusus pengujian yang sudah dimigrasi dan di-seed sesuai workflow CI. Jalankan `php vendor/bin/phpunit tests/Feature/OwnerBookingTest.php`. SQLite memeriksa perubahan status dan otorisasi. Verifikasi penguncian baris dengan dua koneksi MySQL terpisah sebelum rilis.

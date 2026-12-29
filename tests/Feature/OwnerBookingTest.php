@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Booking;
 use App\Models\Invoice;
 use App\Models\Kos;
+use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
@@ -15,11 +16,17 @@ class OwnerBookingTest extends TestCase
     use DatabaseTransactions;
 
     protected User $ownerA;
+
     protected User $ownerB;
+
     protected User $customer;
+
     protected Kos $kosA;
+
     protected Kos $kosB;
+
     protected Booking $bookingA;
+
     protected Booking $bookingB;
 
     protected function setUp(): void
@@ -28,7 +35,7 @@ class OwnerBookingTest extends TestCase
 
         $this->ownerA = User::create([
             'name' => 'Owner Alpha',
-            'email' => 'owner_a_' . uniqid() . '@example.com',
+            'email' => 'owner_a_'.uniqid().'@example.com',
             'phone' => '081200000001',
             'password' => Hash::make('password123'),
             'role' => 'owner',
@@ -37,7 +44,7 @@ class OwnerBookingTest extends TestCase
 
         $this->ownerB = User::create([
             'name' => 'Owner Beta',
-            'email' => 'owner_b_' . uniqid() . '@example.com',
+            'email' => 'owner_b_'.uniqid().'@example.com',
             'phone' => '081200000002',
             'password' => Hash::make('password123'),
             'role' => 'owner',
@@ -46,7 +53,7 @@ class OwnerBookingTest extends TestCase
 
         $this->customer = User::create([
             'name' => 'Customer Charlie',
-            'email' => 'cust_' . uniqid() . '@example.com',
+            'email' => 'cust_'.uniqid().'@example.com',
             'phone' => '081200000003',
             'password' => Hash::make('password123'),
             'role' => 'customer',
@@ -56,7 +63,7 @@ class OwnerBookingTest extends TestCase
         $this->kosA = Kos::create([
             'owner_id' => $this->ownerA->id,
             'title' => 'Kos Alpha Resident',
-            'slug' => 'kos-alpha-' . uniqid(),
+            'slug' => 'kos-alpha-'.uniqid(),
             'description' => 'Kos nyaman Alpha',
             'price' => 1500000.00,
             'type' => 'Putra',
@@ -68,7 +75,7 @@ class OwnerBookingTest extends TestCase
         $this->kosB = Kos::create([
             'owner_id' => $this->ownerB->id,
             'title' => 'Kos Beta Resident',
-            'slug' => 'kos-beta-' . uniqid(),
+            'slug' => 'kos-beta-'.uniqid(),
             'description' => 'Kos nyaman Beta',
             'price' => 1800000.00,
             'type' => 'Putri',
@@ -239,5 +246,77 @@ class OwnerBookingTest extends TestCase
 
         $response->assertSessionHas('error');
         $this->assertEquals('confirmed', $this->bookingA->fresh()->status);
+    }
+
+    public function test_approval_requires_a_room_from_the_booked_property(): void
+    {
+        $room = Room::create(['kos_id' => $this->kosB->id, 'room_number' => 'B-01']);
+        $url = route('owner.bookings.approve', $this->bookingA->booking_code);
+
+        $this->actingAs($this->ownerA)->post($url, ['room_id' => $room->id])
+            ->assertSessionHas('error');
+
+        $this->assertSame('pending', $this->bookingA->refresh()->status);
+        $this->assertNull($this->bookingA->room_id);
+        $this->assertDatabaseMissing('invoices', ['booking_id' => $this->bookingA->id]);
+    }
+
+    public function test_owner_can_assign_an_available_room_once(): void
+    {
+        $room = Room::create(['kos_id' => $this->kosA->id, 'room_number' => 'A-01']);
+        $url = route('owner.bookings.approve', $this->bookingA->booking_code);
+
+        $this->actingAs($this->ownerA)->post($url, ['room_id' => (string) $room->id])
+            ->assertSessionHas('success');
+        $this->post($url, ['room_id' => $room->id])->assertSessionHas('error');
+        $this->assertEquals($room->id, $this->bookingA->refresh()->room_id);
+        $this->assertSame(1, Invoice::where('booking_id', $this->bookingA->id)->count());
+    }
+
+    public function test_checkin_cannot_overwrite_a_room_under_maintenance(): void
+    {
+        $room = Room::create([
+            'kos_id' => $this->kosA->id, 'room_number' => 'A-02', 'status' => 'maintenance',
+        ]);
+        $this->bookingA->update(['status' => 'confirmed', 'room_id' => $room->id]);
+
+        $this->actingAs($this->ownerA)
+            ->post(route('owner.bookings.checkin', $this->bookingA->booking_code))
+            ->assertSessionHas('error');
+
+        $this->assertSame('confirmed', $this->bookingA->refresh()->status);
+        $this->assertSame('maintenance', $room->refresh()->status);
+    }
+
+    public function test_checkout_cannot_release_a_room_from_another_property(): void
+    {
+        $room = Room::create([
+            'kos_id' => $this->kosB->id, 'room_number' => 'B-02', 'status' => 'occupied',
+        ]);
+        $this->bookingA->update(['status' => 'active', 'room_id' => $room->id]);
+
+        $this->actingAs($this->ownerA)
+            ->post(route('owner.bookings.checkout', $this->bookingA->booking_code))
+            ->assertSessionHas('error');
+
+        $this->assertSame('active', $this->bookingA->refresh()->status);
+        $this->assertSame('occupied', $room->refresh()->status);
+    }
+
+    public function test_valid_checkin_and_checkout_update_room_and_booking_together(): void
+    {
+        $room = Room::create(['kos_id' => $this->kosA->id, 'room_number' => 'A-03']);
+        $this->bookingA->update(['status' => 'confirmed', 'room_id' => $room->id]);
+        $this->actingAs($this->ownerA);
+
+        $this->post(route('owner.bookings.checkin', $this->bookingA->booking_code))
+            ->assertSessionHas('success');
+        $this->assertSame('active', $this->bookingA->refresh()->status);
+        $this->assertSame('occupied', $room->refresh()->status);
+
+        $this->post(route('owner.bookings.checkout', $this->bookingA->booking_code))
+            ->assertSessionHas('success');
+        $this->assertSame('completed', $this->bookingA->refresh()->status);
+        $this->assertSame('available', $room->refresh()->status);
     }
 }
