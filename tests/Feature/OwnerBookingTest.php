@@ -8,6 +8,7 @@ use App\Models\Kos;
 use App\Models\Room;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
@@ -318,5 +319,32 @@ class OwnerBookingTest extends TestCase
             ->assertSessionHas('success');
         $this->assertSame('completed', $this->bookingA->refresh()->status);
         $this->assertSame('available', $room->refresh()->status);
+    }
+
+    public function test_owner_totals_use_one_grouped_query_independent_of_filters(): void
+    {
+        $completed = $this->bookingA->replicate();
+        $completed->booking_code = Booking::generateBookingCode();
+        $completed->status = 'completed';
+        $completed->save();
+
+        $this->actingAs($this->ownerA);
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $response = $this->get(route('owner.bookings.index', ['status' => 'active']));
+            $queries = collect(DB::getQueryLog())->pluck('query');
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        $response->assertOk()->assertViewHas('counts', [
+            'all' => 2, 'pending' => 1, 'approved' => 0,
+            'confirmed' => 0, 'active' => 0, 'rejected' => 0,
+        ]);
+        $response->assertDontSee($this->bookingA->booking_code);
+        $summaries = $queries->filter(fn (string $sql) => str_contains(strtolower($sql), 'bookings')
+            && str_contains(strtolower($sql), 'group by'));
+        $this->assertCount(1, $summaries);
     }
 }

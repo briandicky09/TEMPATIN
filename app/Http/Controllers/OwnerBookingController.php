@@ -43,15 +43,17 @@ class OwnerBookingController extends Controller
 
         $bookings = $query->latest('id')->paginate(10)->withQueryString();
 
-        // Hitung ringkasan status booking
-        $counts = [
-            'all' => Booking::whereIn('kos_id', $ownerKosIds)->count(),
-            'pending' => Booking::whereIn('kos_id', $ownerKosIds)->where('status', 'pending')->count(),
-            'approved' => Booking::whereIn('kos_id', $ownerKosIds)->where('status', 'approved')->count(),
-            'confirmed' => Booking::whereIn('kos_id', $ownerKosIds)->where('status', 'confirmed')->count(),
-            'active' => Booking::whereIn('kos_id', $ownerKosIds)->where('status', 'active')->count(),
-            'rejected' => Booking::whereIn('kos_id', $ownerKosIds)->where('status', 'rejected')->count(),
-        ];
+        // Ringkasan seluruh kos pemilik tidak mengikuti filter daftar.
+        $byStatus = Booking::whereIn('kos_id', $ownerKosIds)
+            ->selectRaw('status, COUNT(*) AS booking_count')
+            ->groupBy('status')
+            ->toBase()
+            ->pluck('booking_count', 'status');
+
+        $counts = ['all' => (int) $byStatus->sum()];
+        foreach (['pending', 'approved', 'confirmed', 'active', 'rejected'] as $state) {
+            $counts[$state] = (int) $byStatus->get($state, 0);
+        }
 
         return view('owner.booking.index', compact('bookings', 'counts', 'status', 'search'));
     }
