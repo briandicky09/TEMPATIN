@@ -309,33 +309,50 @@ class MidtransService
         // Identifikasi kanal pembayaran yang digunakan (cth: bca, gopay, mandiri)
         $paymentChannel = $this->resolvePaymentChannel($payload);
 
-        // 5. Proteksi Idempotency & Late Notification
-        // Status yang sudah success tidak boleh diubah kembali menjadi pending/failed
-        if ($payment->status === 'success' && $newPaymentStatus !== 'success') {
-            Log::info('Notifikasi Midtrans diabaikan karena pembayaran sudah sukses sebelumnya.', [
-                'order_id' => $orderId,
-                'current_status' => $payment->status,
-                'incoming_status' => $transactionStatus,
-            ]);
-
-            return [
-                'success' => true,
-                'message' => 'Pembayaran sudah berstatus sukses sebelumnya.',
-                'payment_status' => 'success',
-            ];
-        }
-
-        // 6. Update database secara terisolasi dalam transaksi database
-        DB::transaction(function () use (
+        // 5. Update database secara terisolasi dalam transaksi database dengan row lock
+        //    agar dua notifikasi webhook bersamaan tidak dapat menurunkan status success.
+        return DB::transaction(function () use (
             $payment,
-            $invoice,
-            $booking,
             $newPaymentStatus,
             $transactionId,
+            $transactionStatus,
             $paymentType,
             $paymentChannel,
+            $orderId,
             $payload
-        ) {
+        ): array {
+            $lockedPayment = Payment::with(['invoice.booking'])
+                ->whereKey($payment->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$lockedPayment) {
+                return [
+                    'success' => false,
+                    'message' => 'Order ID tidak ditemukan.',
+                    'payment_status' => null,
+                ];
+            }
+
+            // Proteksi Idempotency & Late Notification
+            // Status yang sudah success tidak boleh diubah kembali menjadi pending/failed
+            if ($lockedPayment->status === 'success' && $newPaymentStatus !== 'success') {
+                Log::info('Notifikasi Midtrans diabaikan karena pembayaran sudah sukses sebelumnya.', [
+                    'order_id' => $orderId,
+                    'current_status' => $lockedPayment->status,
+                    'incoming_status' => $transactionStatus,
+                ]);
+
+                return [
+                    'success' => true,
+                    'message' => 'Pembayaran sudah berstatus sukses sebelumnya.',
+                    'payment_status' => 'success',
+                ];
+            }
+
+            $invoice = $lockedPayment->invoice;
+            $booking = $invoice?->booking;
+
             $paymentUpdates = [
                 'status' => $newPaymentStatus,
                 'payment_method' => $paymentType,
@@ -347,11 +364,11 @@ class MidtransService
                 $paymentUpdates['transaction_id'] = $transactionId;
             }
 
-            if ($newPaymentStatus === 'success' && empty($payment->paid_at)) {
+            if ($newPaymentStatus === 'success' && empty($lockedPayment->paid_at)) {
                 $paymentUpdates['paid_at'] = now();
             }
 
-            $payment->update($paymentUpdates);
+            $lockedPayment->update($paymentUpdates);
 
             // Update Invoice & Booking sesuai status pembayaran
             if ($newPaymentStatus === 'success') {
@@ -362,11 +379,8 @@ class MidtransService
                     ]);
                 }
 
-                if ($booking) {
-                    // Update booking menjadi confirmed jika sebelumnya pending
-                    if ($booking->status === 'pending') {
-                        $booking->update(['status' => 'confirmed']);
-                    }
+                if ($booking && $booking->status === 'pending') {
+                    $booking->update(['status' => 'confirmed']);
                 }
             } elseif ($newPaymentStatus === 'expired') {
                 if ($invoice && $invoice->status === 'unpaid') {
@@ -377,19 +391,19 @@ class MidtransService
                     $invoice->update(['status' => 'cancelled']);
                 }
             }
+
+            Log::info('Notifikasi Midtrans berhasil diproses.', [
+                'order_id' => $orderId,
+                'payment_status' => $newPaymentStatus,
+                'transaction_status' => $transactionStatus,
+            ]);
+
+            return [
+                'success' => true,
+                'message' => 'Notifikasi berhasil diproses.',
+                'payment_status' => $newPaymentStatus,
+            ];
         });
-
-        Log::info('Notifikasi Midtrans berhasil diproses.', [
-            'order_id' => $orderId,
-            'payment_status' => $newPaymentStatus,
-            'transaction_status' => $transactionStatus,
-        ]);
-
-        return [
-            'success' => true,
-            'message' => 'Notifikasi berhasil diproses.',
-            'payment_status' => $newPaymentStatus,
-        ];
     }
 
     /**
