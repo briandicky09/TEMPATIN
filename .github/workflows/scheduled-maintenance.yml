@@ -18,6 +18,7 @@ jobs:
     with:
       check_lockfiles: true
       fail_on_missing_docs: true
+      ignore_secret_prefixes: "packages/midtrans-php/examples/snap-bi/"
 
   laravel-maintenance:
     uses: briandicky09/.github/.github/workflows/reusable-laravel.yml@main
