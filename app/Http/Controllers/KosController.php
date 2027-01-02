@@ -7,6 +7,7 @@ use App\Models\Facility;
 use App\Models\Kos;
 use App\Models\Review;
 use App\Notifications\TempatinNotification;
+use App\Support\SqlLike;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -25,12 +26,12 @@ class KosController extends Controller
             ->withAvg('reviews', 'rating');
 
         if ($request->filled('keyword')) {
-            $keyword = trim($request->input('keyword'));
+            $keyword = trim((string) $request->input('keyword'));
             $query->where(function ($q) use ($keyword) {
-                $q->where('title', 'like', "%{$keyword}%")
-                    ->orWhere('city', 'like', "%{$keyword}%")
-                    ->orWhere('address', 'like', "%{$keyword}%")
-                    ->orWhere('description', 'like', "%{$keyword}%");
+                SqlLike::whereContains($q, 'title', $keyword);
+                SqlLike::orWhereContains($q, 'city', $keyword);
+                SqlLike::orWhereContains($q, 'address', $keyword);
+                SqlLike::orWhereContains($q, 'description', $keyword);
             });
         }
 
@@ -39,7 +40,7 @@ class KosController extends Controller
         }
 
         if ($request->filled('city')) {
-            $query->where('city', 'like', '%' . trim($request->input('city')) . '%');
+            SqlLike::whereContains($query, 'city', trim((string) $request->input('city')));
         }
 
         if ($request->filled('min_price') && is_numeric($request->input('min_price'))) {

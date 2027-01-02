@@ -7,6 +7,7 @@ use App\Models\Invoice;
 use App\Models\Kos;
 use App\Models\Review;
 use App\Models\User;
+use App\Support\SqlLike;
 use Illuminate\Http\Request;
 
 class AdminController extends Controller
@@ -51,9 +52,10 @@ class AdminController extends Controller
         }
 
         if ($search) {
+            $search = trim((string) $search);
             $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', "%{$search}%")
-                  ->orWhere('city', 'like', "%{$search}%");
+                SqlLike::whereContains($q, 'title', $search);
+                SqlLike::orWhereContains($q, 'city', $search);
             });
         }
 
@@ -91,9 +93,10 @@ class AdminController extends Controller
         }
 
         if ($search) {
+            $search = trim((string) $search);
             $query->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%");
+                SqlLike::whereContains($q, 'name', $search);
+                SqlLike::orWhereContains($q, 'email', $search);
             });
         }
 

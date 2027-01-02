@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Booking;
 use App\Models\Invoice;
 use App\Notifications\TempatinNotification;
+use App\Support\SqlLike;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,12 +33,13 @@ class OwnerBookingController extends Controller
         // Pencarian berdasarkan kode booking, nama penyewa, atau nama kos
         $search = $request->query('search');
         if (! empty($search)) {
+            $search = trim((string) $search);
             $query->where(function ($q) use ($search) {
-                $q->where('booking_code', 'like', "%{$search}%")
-                    ->orWhere('tenant_name', 'like', "%{$search}%")
-                    ->orWhereHas('kos', function ($kq) use ($search) {
-                        $kq->where('title', 'like', "%{$search}%");
-                    });
+                SqlLike::whereContains($q, 'booking_code', $search);
+                SqlLike::orWhereContains($q, 'tenant_name', $search);
+                $q->orWhereHas('kos', function ($kq) use ($search) {
+                    SqlLike::whereContains($kq, 'title', $search);
+                });
             });
         }
 
