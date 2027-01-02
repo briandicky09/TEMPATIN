@@ -27,4 +27,6 @@ jobs:
       run_audit: true
       fail_on_audit: false
       setup_sqlite: true
-      test_command: "php artisan test"
+      sqlite_path: "database/testing.sqlite"
+      db_prepare_command: "DB_CONNECTION=sqlite DB_DATABASE=database/testing.sqlite php artisan migrate:fresh --seed --force"
+      test_command: "php artisan test --no-ansi"
